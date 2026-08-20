@@ -9,6 +9,7 @@ import 'package:hap_installer/HistoryViewModel.dart';
 import 'package:hap_installer/hdc/CmdService.dart';
 import 'package:hap_installer/hdc/EcoServices.dart';
 import 'package:hap_installer/hdc/common.dart';
+import 'package:hap_installer/hdc/package_info.dart';
 import 'package:hap_installer/hdc/loginhuawei.dart';
 import 'package:hap_installer/models/AuthInfo.dart';
 import 'package:hap_installer/models/EcoResult.dart';
@@ -518,22 +519,18 @@ class EcoViewModel extends ChangeNotifier {
     } else {
       pathList = [hapPath];
     }
+    final firstPath = pathList.first;
+    final manifestName = packageManifestFileName(firstPath);
     final err = await cmd.unzip_Hap(
-      pathList.first,
-      "module.json",
-      path.join(debugPath, "module.json"),
+      firstPath,
+      manifestName,
+      path.join(debugPath, manifestName),
     );
     if (err != "成功") {
       throw FormatException("解压文件失败: $err");
     }
-    print("readModuleInfo  $hapPath  $err");
-    final moduleInfo = await cmd.readModuleInfo(debugPath);
-    return HapInfo(
-      packageName: moduleInfo.app?.bundleName ?? "未知",
-      pathList: pathList,
-      version: moduleInfo.app?.versionName,
-      deviceType: moduleInfo.module?.deviceTypes ?? []
-    );
+    print("readPackageInfo  $hapPath  $err");
+    return await cmd.readPackageInfo(debugPath, pathList);
   }
   initJavaRuntme(javapath, tempDir) async {
     try {
@@ -743,6 +740,7 @@ class EcoViewModel extends ChangeNotifier {
       var signConfig = this.signConfig!;
       bool nextStep = true;
       final model = historyViewModel!;
+      final nativeHnp = isNativeHnpPackage(hap.pathList);
   
       model.createDebugHistory(hap);
 
@@ -750,7 +748,10 @@ class EcoViewModel extends ChangeNotifier {
         s.finished = false;
       });
       model.updateStep(0, (setp) {
-        return setp.copyWith(loading: false, error: !isLogin ? "未登录" : null);
+        return setp.copyWith(
+          loading: false,
+          error: !nativeHnp && !isLogin ? "未登录" : null,
+        );
       });
       nextStep = await model.startSetp(1, () async {
         if (Platform.isAndroid) {
@@ -763,7 +764,7 @@ class EcoViewModel extends ChangeNotifier {
       signConfig.profilePath =
           "$storeDir/${hap.packageName.replaceAll(".", "_")}.p7b";
 
-      if (nextStep) {
+      if (nextStep && !nativeHnp) {
         nextStep = await model.startSetp(2, () async {
           final udid = await cmd.getUdid();
           if(udid.length != 64){
@@ -777,28 +778,35 @@ class EcoViewModel extends ChangeNotifier {
           return null;
         }, "获取设备udid");
       }
-      if (await eco.autoRefreshToken()){
+      if (!nativeHnp && await eco.autoRefreshToken()){
           await saveJsonToFile(jsonEncode(eco.authInfo!.toJson()), userInfoPath);
       }  
-      if (nextStep) {
+      if (nextStep && !nativeHnp) {
         nextStep = await model.startSetp(2, () async {
           final module = await cmd.readModuleInfo(debugPath);
           await eco.autoCreateProfile(signConfig, module, () => !isLogin);
           return null;
         });
+      } else if (nextStep && nativeHnp) {
+        nextStep = await model.startSetp(2, () async => null, "原生hnp无需Profile");
       }
-      for (var p in hap.pathList) {
-        if (nextStep) {
-          nextStep = await model.startSetp(3, () async {
-            return await cmd.signHap(p, signConfig);
-          }, "签名(${path.basename(p)})");
+      if (!nativeHnp) {
+        for (var p in hap.pathList) {
+          if (nextStep) {
+            nextStep = await model.startSetp(3, () async {
+              return await cmd.signHap(p, signConfig);
+            }, "签名(${path.basename(p)})");
+          }
         }
+      } else if (nextStep) {
+        nextStep = await model.startSetp(3, () async => null, "原生hnp无需签名");
       }
 
       for (var p in hap.pathList) {
         if (nextStep) {
           nextStep = await model.startSetp(4, () async {
-            return await cmd.installHap(await cmd.getOutPath(p));
+            final installPath = nativeHnp ? p : await cmd.getOutPath(p);
+            return await cmd.installHap(installPath);
           }, "调试(${path.basename(p)})");
         }
       }

@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'package:hap_installer/hdc/common.dart';
+import 'package:hap_installer/hdc/package_info.dart';
 import 'package:hap_installer/models/AuthInfo.dart';
+import 'package:hap_installer/models/HapInfo.dart';
 import 'package:hap_installer/models/ModuleInfo.dart';
 import 'package:hap_installer/models/SignConfig.dart';
 import 'package:ohos_adapter/ohos_adapter.dart';
@@ -111,14 +113,32 @@ class CmdService {
     _t = "-t $device";
   }
 
+  Future<HapInfo> readPackageInfo(String debugDir, List<String> pathList) async {
+    final manifest = await readPackageManifestFromDir(debugDir, pathList);
+    return HapInfo(
+      packageName: manifest.packageName,
+      pathList: pathList,
+      version: manifest.version,
+      deviceType: manifest.deviceTypes,
+    );
+  }
+
   Future<ModuleInfo> readModuleInfo(String debugDir) async {
     final modulePath = File(path.join(debugDir, "module.json"));
     try {
+      if (!await modulePath.exists()) {
+        final hnpPath = File(path.join(debugDir, "hnp.json"));
+        if (await hnpPath.exists()) {
+          throw const FormatException("hnp原生包没有module.json，请读取hnp.json");
+        }
+        throw const FormatException("文件不存在: module.json");
+      }
       final json = await modulePath.readAsString();
       final dict = jsonDecode(json);
       return ModuleInfo.fromJson(dict);
     } catch (e) {
       print("readModuleInfo error: $e");
+      if (e is FormatException) rethrow;
       throw FormatException("加载modlue.json失败: $e");
     }
   }
