@@ -9,6 +9,7 @@ import 'package:hap_installer/widget/FileDropArea.dart';
 import 'package:hap_installer/widget/common.dart';
 
 import 'package:hap_installer/EcoViewModel.dart';
+import 'package:hap_installer/hdc/package_info.dart';
 import 'package:hap_installer/pages/debug_detail_page.dart';
 import 'package:ohos_adapter/ohos_adapter.dart';
 import 'package:provider/provider.dart';
@@ -45,9 +46,11 @@ class IndexPage extends StatelessWidget {
           const DebugSteps(),
           Consumer<EcoViewModel>(
             builder: (context, model, child) {
+              final nativeHnp = model.hapInfo != null &&
+                  isNativeHnpPackage(model.hapInfo!.pathList);
               if (model.hapInfo?.packageName == null ||
-                  model.userInfo == null ||
-                  model.currentDevice == null) {
+                  model.currentDevice == null ||
+                  (!nativeHnp && model.userInfo == null)) {
                 return Container();
               }
               return Center(
@@ -174,8 +177,12 @@ class DebugSteps extends StatelessWidget {
             ),
             FileDropArea(child: ListItem(
               leading: const Icon(Icons.apps_outage), //Icon(Icons.apps_outlined)
-              title: model.hapInfo?.packageName == null ? "未选择" : "包名: ${model.hapInfo?.packageName} 支持设备: ${model.hapInfo?.deviceType}",
-              subTitle: "文件格式: .app,.hap,.hsp",
+              title: model.hapInfo?.packageName == null
+                  ? "未选择"
+                  : (isNativeHnpPackage(model.hapInfo!.pathList)
+                      ? "hnp包: ${model.hapInfo!.packageName} 版本: ${model.hapInfo!.version ?? ""}"
+                      : "包名: ${model.hapInfo?.packageName} 支持设备: ${model.hapInfo?.deviceType}"),
+              subTitle: "文件格式: .app,.hap,.hsp,.hnp",
               tailling: TextButton(
                 onPressed: () {
                   model.toSelectFile(context);
